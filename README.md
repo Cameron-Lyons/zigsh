@@ -4,10 +4,10 @@ A POSIX.1-2017 Shell Command Language implementation written in Zig.
 
 ## Building
 
-Requires Zig 0.16+ with libc support if you want to use a system install.
-The repo also includes `tools/zig.sh`, which
-uses a matching local toolchain from `.toolchains/`, falls back to `zig` from
-`PATH`, and downloads Zig into `.toolchains/` on demand if neither exists.
+A system install needs Zig 0.16 or later with libc support. You can also build
+with `tools/zig.sh`. It uses a matching toolchain from `.toolchains/` if one
+exists, then falls back to `zig` from `PATH`. If neither exists, it downloads
+Zig into `.toolchains/`.
 
 ```
 tools/zig.sh build
@@ -33,7 +33,7 @@ tools/zig.sh build bench -Doptimize=ReleaseFast -- --iterations 2000
 tools/zig.sh build bench -Doptimize=ReleaseFast -- --list
 ```
 
-Run Oil spec tests (POSIX-focused subset):
+Run the POSIX-focused subset of the Oil spec tests:
 
 ```sh
 tools/oil-spec.sh
@@ -83,7 +83,7 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 
 ## Features
 
-### Shell Grammar
+### Shell grammar
 - Simple commands with assignments and redirections
 - Pipelines and and-or lists (`&&`, `||`)
 - Compound commands: `if`/`elif`/`else`, `while`, `until`, `for`, `case`
@@ -92,7 +92,7 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 - Background execution with `&`
 - Here-documents (`<<`, `<<-`)
 
-### Word Expansion
+### Word expansion
 - Parameter expansion: `$var`, `${var}`, `${var:-default}`, `${var:=default}`, `${var:?error}`, `${var:+alt}`, `${#var}`, `${var%pat}`, `${var%%pat}`, `${var#pat}`, `${var##pat}`
 - Command substitution: `$(cmd)` and `` `cmd` ``
 - Arithmetic expansion: `$((expr))` with full C-like operator precedence
@@ -106,7 +106,7 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 `trap`, `readonly`, `read`, `umask`, `type`, `getopts`, `.` (source), `eval`,
 `exec`, `command`
 
-### Interactive Mode
+### Interactive mode
 - Line editor with raw terminal mode
 - Cursor movement, insert, delete (arrow keys, Home, End, Ctrl+A/E/K/U/W/L)
 - Command history with up/down arrow navigation
@@ -114,17 +114,17 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 - `PS1` prompt support
 - Job notifications for background processes
 
-### Job Control
+### Job control
 - Background jobs with `&`
 - `jobs`, `wait`, `kill` builtins
 - Signal handling and `trap`
 
-### Shell Options
+### Shell options
 `set -e` (errexit), `set -u` (nounset), `set -x` (xtrace), `set -f` (noglob),
 `set -n` (noexec), `set -a` (allexport), `set -v` (verbose), `set -C` (noclobber),
 `set -m` (monitor)
 
-## Project Structure
+## Project structure
 
 ```
 src/
@@ -147,5 +147,5 @@ src/
   posix.zig         POSIX/libc wrapper functions
   types.zig         Shared type aliases
   errors.zig        Error types
-  bench.zig         Benchmark harness for core shell workloads
+  bench.zig         Benchmark suite run by zig build bench
 ```

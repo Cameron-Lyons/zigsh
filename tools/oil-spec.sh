@@ -264,7 +264,7 @@ run_one() {
     return 2
   fi
 
-  # Keep compare shells that exist on this host (e.g. mksh is often absent).
+  # Keep only the compare shells installed on this host. mksh, for example, is often missing.
   python3 - <<'PY' "$src" "$filtered"
 import pathlib
 import re
@@ -299,7 +299,7 @@ text = text.replace('PATH=_tmp:/bin', 'PATH=_tmp:/bin:/usr/bin')
 # cases; normalize only this test's display output.
 text = text.replace('echo "PWD = $PWD"; pwd', 'echo "PWD = ${PWD#/private}"; pwd | sed "s#^/private##"')
 
-# macOS/BSD ls returns status 1 for nonexistent paths; Linux/GNU often 2.
+# macOS/BSD ls returns status 1 for nonexistent paths. Linux/GNU ls often returns 2.
 text = text.replace('ls /nonexistent-zzZZ\n## status: 2', 'ls /nonexistent-zzZZ\n## status: 1')
 
 # In printf "Too large", keep the default expectation for most shells but treat
@@ -310,7 +310,7 @@ text = text.replace('## BUG dash/ash STDOUT:\ntoo large', '## BUG dash/ash/osh S
 text = text.replace('## BUG bash/mksh STDOUT:\na=1 b= c= d=1 e=E', '## BUG bash/mksh/osh STDOUT:\na=1 b= c= d=1 e=E')
 
 # Drop osh-specific OK/N-I override expectations because zigsh isn't osh.
-# BUG metadata is preserved so we can explicitly annotate known zigsh behavior.
+# Keep BUG metadata so the specs can annotate known zigsh behavior.
 def rewrite_shell_override(line: str) -> str | None:
     m = re.match(r'^(##\s*(?:OK(?:-\d+)?|N-I)\s+)([^ ]+)(\s+.*)$', line)
     if not m:
