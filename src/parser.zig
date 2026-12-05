@@ -943,7 +943,7 @@ pub const Parser = struct {
                 return .{ .parameter = .{ .length = "" } };
             }
             if (text[after_hash] == '}') {
-                // ${#} → special param $#
+                // ${#} is the special parameter $#. Fall through to the code below.
             } else if (text[after_hash] == '#') {
                 const after_two = after_hash + 1;
                 if (after_two < text.len and text[after_two] == '}') {
@@ -951,7 +951,7 @@ pub const Parser = struct {
                     return .{ .parameter = .{ .length = "#" } };
                 }
             } else if (text[after_hash] == '%' or text[after_hash] == ':') {
-                // ${#%...} or ${#:...} → $# with operator, handled below
+                // ${#%...} and ${#:...} apply an operator to $#. Fall through to the code below.
             } else if (std.ascii.isAlphabetic(text[after_hash]) or text[after_hash] == '_' or text[after_hash] == '@' or text[after_hash] == '*' or text[after_hash] == '?' or text[after_hash] == '-' or text[after_hash] == '$' or text[after_hash] == '!') {
                 i.* += 1;
                 const start = i.*;
