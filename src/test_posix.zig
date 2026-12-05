@@ -13,8 +13,6 @@ fn expectedPhysicalTmpPath() ![]u8 {
     return result.stdout;
 }
 
-// --- Arithmetic assignment operators ---
-
 test "arithmetic simple assignment" {
     try expectOutput("x=5; echo $((x = 10)); echo $x", "10\n10\n");
 }
@@ -59,8 +57,6 @@ test "arithmetic ^= assignment" {
     try expectOutput("x=15; echo $((x ^= 9)); echo $x", "6\n6\n");
 }
 
-// --- Arithmetic increment/decrement ---
-
 test "arithmetic post-increment" {
     try expectOutput("x=5; echo $((x++)); echo $x", "5\n6\n");
 }
@@ -88,8 +84,6 @@ test "arithmetic assignment to unset variable" {
 test "arithmetic increment unset variable" {
     try expectOutput("echo $((z++)); echo $z", "0\n1\n");
 }
-
-// --- POSIX character classes in glob ---
 
 test "glob [:upper:]" {
     try expectOutput("case A in [[:upper:]]) echo yes;; *) echo no;; esac", "yes\n");
@@ -167,8 +161,6 @@ test "glob negated character class rejects match" {
     try expectOutput("case a in [![:alpha:]]) echo yes;; *) echo no;; esac", "no\n");
 }
 
-// --- times builtin ---
-
 test "times produces two lines" {
     const result = try runShell("times");
     defer testing.allocator.free(result.stdout);
@@ -190,8 +182,6 @@ test "times format contains m and s" {
     try testing.expect(std.mem.indexOfScalar(u8, result.stdout, 's') != null);
 }
 
-// --- cd -L/-P ---
-
 test "cd -P resolves to physical path" {
     const expected = try expectedPhysicalTmpPath();
     defer testing.allocator.free(expected);
@@ -207,8 +197,6 @@ test "cd -P after -L, last wins" {
     defer testing.allocator.free(expected);
     try expectOutput("cd -L -P /tmp; echo $PWD", expected);
 }
-
-// --- test -nt/-ot/-ef ---
 
 test "test -nt newer file" {
     try expectOutput(
@@ -245,8 +233,6 @@ test "test -nt with [ syntax" {
     );
 }
 
-// --- trap -p ---
-
 test "trap -p shows set traps" {
     try expectOutput(
         "trap 'echo bye' EXIT; trap -p",
@@ -272,8 +258,6 @@ test "trap with no args lists traps" {
     );
 }
 
-// --- export -p ---
-
 test "export -p shows exported vars" {
     const result = try runShell("export ZIGSH_TEST_EP=hello; export -p");
     defer testing.allocator.free(result.stdout);
@@ -290,8 +274,6 @@ test "export with no args shows exported vars" {
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
-// --- readonly -p ---
-
 test "readonly -p shows readonly vars" {
     const result = try runShell("readonly ZIGSH_TEST_RO=42; readonly -p");
     defer testing.allocator.free(result.stdout);
@@ -307,8 +289,6 @@ test "readonly with no args shows readonly vars" {
     try testing.expect(std.mem.indexOf(u8, result.stdout, "readonly ZIGSH_TEST_RO2=\"99\"") != null);
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
-
-// --- hash -d/-t ---
 
 test "hash -t prints cached path" {
     const result = try runShell("hash ls; hash -t ls");
@@ -328,7 +308,6 @@ test "hash -r clears all" {
     try expectOutput("hash ls; hash -r; hash", "");
 }
 
-// --- $_ tracking ---
 
 test "$_ is last arg of previous command" {
     try expectOutput("echo hello world; echo $_", "hello world\nworld\n");
@@ -342,7 +321,6 @@ test "$_ with single arg" {
     try expectOutput("echo only; echo $_", "only\nonly\n");
 }
 
-// --- Special builtin error handling ---
 
 test "readonly var assignment exits non-interactive shell" {
     const result = try runShell("readonly X=1; X=2; echo nope");
@@ -357,13 +335,11 @@ test "readonly var preserves value" {
     try expectOutput("readonly Y=42; echo $Y", "42\n");
 }
 
-// --- PS2 default ---
 
 test "PS2 defaults to '> '" {
     try expectOutput("echo \"$PS2\"", "> \n");
 }
 
-// --- set no args prints variables ---
 
 test "set no args prints variables" {
     const result = try runShell("X_TEST_SET=hello; set");
@@ -373,7 +349,6 @@ test "set no args prints variables" {
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
-// --- set -- clears positional params ---
 
 test "set -- clears positional params" {
     try expectOutput("set -- a b c; echo $#; set --; echo $#", "3\n0\n");
@@ -383,7 +358,6 @@ test "set -- with args" {
     try expectOutput("set -- x y; echo $1 $2", "x y\n");
 }
 
-// --- set +o reinput format ---
 
 test "set +o shows reinput format" {
     const result = try runShell("set +o");
@@ -394,7 +368,6 @@ test "set +o shows reinput format" {
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
-// --- unset -f ---
 
 test "unset -f removes function" {
     try expectExitCode("f(){ echo x; }; unset -f f; f", 127);
@@ -404,7 +377,6 @@ test "unset -v removes variable" {
     try expectOutput("X=42; unset -v X; echo ${X-gone}", "gone\n");
 }
 
-// --- kill signal names ---
 
 test "kill -l lists signals" {
     const result = try runShell("kill -l");
@@ -428,7 +400,6 @@ test "kill -l 2 gives INT" {
     try expectOutput("kill -l 2", "INT\n");
 }
 
-// --- umask -S ---
 
 test "umask -S symbolic display" {
     try expectOutput("umask 022; umask -S", "u=rwx,g=rx,o=rx\n");
@@ -446,7 +417,6 @@ test "umask symbolic input restrictive" {
     try expectOutput("umask u=rwx,g=,o=; umask", "0077\n");
 }
 
-// --- pwd -L/-P ---
 
 test "pwd -P shows physical path" {
     const expected = try expectedPhysicalTmpPath();
@@ -458,7 +428,6 @@ test "pwd -L shows logical path" {
     try expectOutput("cd /tmp; pwd -L", "/tmp\n");
 }
 
-// --- type full path ---
 
 test "type shows full path for external commands" {
     const result = try runShell("type ls");
@@ -476,7 +445,6 @@ test "type not found returns 1" {
     try expectExitCode("type nonexistent_command_xyz123", 1);
 }
 
-// --- getopts clustering ---
 
 test "getopts processes clustered options" {
     try expectOutput("while getopts abc opt -abc; do printf '%s ' \"$opt\"; done; echo", "a b c \n");
@@ -493,7 +461,6 @@ test "getopts silent mode unknown option" {
     );
 }
 
-// --- cd - prints directory ---
 
 test "cd - prints new directory" {
     const result = try runShell("cd /tmp; cd /; cd -");
@@ -503,7 +470,6 @@ test "cd - prints new directory" {
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
-// --- trap -p SIGNAL ---
 
 test "trap -p INT shows specific trap" {
     try expectOutput(
@@ -523,7 +489,6 @@ test "trap -p EXIT shows exit trap" {
     );
 }
 
-// --- ulimit ---
 
 test "ulimit -n shows open files" {
     const result = try runShell("ulimit -n");

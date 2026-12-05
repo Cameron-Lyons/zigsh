@@ -17,14 +17,12 @@ pub const Tag = enum {
     newline,
     eof,
 
-    // Operators
     and_if, // &&
     or_if, // ||
     dsemi, // ;;
     semi_and, // ;&
     dsemi_and, // ;;&
 
-    // Redirections
     dless, // <<
     dgreat, // >>
     lessand, // <&
@@ -35,7 +33,6 @@ pub const Tag = enum {
     and_great, // &>
     and_dgreat, // &>>
 
-    // Single-char operators
     pipe, // |
     pipe_and, // |&
     ampersand, // &
@@ -48,7 +45,6 @@ pub const Tag = enum {
     rbrace, // } (reserved word, but also operator-like)
     bang, // !
 
-    // Reserved words
     kw_if,
     kw_then,
     kw_else,
