@@ -107,10 +107,8 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 - Field splitting on `$IFS`
 
 ### Builtins
-`:`, `true`, `false`, `exit`, `cd`, `pwd`, `export`, `unset`, `set`, `shift`,
-`return`, `break`, `continue`, `echo`, `test`/`[`, `jobs`, `wait`, `kill`,
-`trap`, `readonly`, `read`, `umask`, `type`, `getopts`, `.` (source), `eval`,
-`exec`, `command`
+The full set is registered in `src/builtins/metadata.zig` (POSIX builtins plus
+extensions such as `printf`, `declare`, `help`, `mapfile`, and `ulimit`).
 
 ### Interactive mode
 - Line editor with raw terminal mode
@@ -134,24 +132,30 @@ echo 'echo hello' | ./zig-out/bin/zigsh -s
 
 ```
 src/
-  main.zig          Entry point and argument parsing
-  shell.zig         Top-level shell struct and execution loop
-  lexer.zig         POSIX 2.3 token recognition
-  token.zig         Token types and reserved words
-  parser.zig        Recursive descent parser
-  ast.zig           AST node definitions
-  expander.zig      Word expansion pipeline
-  executor.zig      Command execution (fork/exec, pipes, builtins)
-  builtins.zig      Builtin command implementations
-  env.zig           Environment variables, functions, shell options
-  redirect.zig      File descriptor redirection
-  arithmetic.zig    Arithmetic expression evaluator
-  glob.zig          Pathname expansion
-  jobs.zig          Job table management
-  signals.zig       Signal handling and traps
-  line_editor.zig   Interactive line editor with history
-  posix.zig         POSIX/libc wrapper functions
-  types.zig         Shared type aliases
-  errors.zig        Error types
-  bench.zig         Benchmark suite run by zig build bench
+  main.zig              Entry point and argument parsing
+  shell.zig             Top-level shell struct and execution loop
+  shell_utils.zig       Shared helpers (var names, PATH lookup)
+  lexer.zig             POSIX 2.3 token recognition
+  token.zig             Token types and reserved words
+  parser.zig            Recursive descent parser
+  ast.zig               AST node definitions
+  expander.zig          Word expansion pipeline
+  executor.zig          Command execution (fork/exec, pipes, builtins)
+  builtins.zig          Builtin command implementations
+  builtins/metadata.zig Builtin name table (source of truth for --help topics)
+  builtins/argparse.zig Shared builtin option parsing
+  env.zig               Environment variables, functions, shell options
+  redirect.zig          File descriptor redirection
+  arithmetic.zig        Arithmetic expression evaluator
+  glob.zig              Pathname expansion
+  jobs.zig              Job table management
+  signals.zig           Signal handling and traps
+  line_editor.zig       Interactive line editor with history
+  posix.zig             POSIX/libc wrapper functions
+  types.zig             Shared type aliases and name character classes
+  test_support.zig      Helpers for integration tests
+  test_posix.zig        POSIX integration tests
+  test_printf.zig       printf integration tests
+  test_read.zig         read integration tests
+  bench.zig             Benchmark suite run by zig build bench
 ```
