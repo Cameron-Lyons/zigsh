@@ -4,6 +4,8 @@ const Token = @import("token.zig").Token;
 const Tag = @import("token.zig").Tag;
 const ast = @import("ast.zig");
 const posix = @import("posix.zig");
+const shell_utils = @import("shell_utils.zig");
+const types = @import("types.zig");
 
 const List = std.ArrayListUnmanaged;
 
@@ -765,7 +767,7 @@ pub const Parser = struct {
             },
             'a'...'z', 'A'...'Z', '_' => {
                 const start = i.*;
-                while (i.* < text.len and (std.ascii.isAlphanumeric(text[i.*]) or text[i.*] == '_')) : (i.* += 1) {}
+                while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
                 return .{ .parameter = .{ .simple = text[start..i.*] } };
             },
             '[' => {
@@ -952,13 +954,13 @@ pub const Parser = struct {
                 }
             } else if (text[after_hash] == '%' or text[after_hash] == ':') {
                 // ${#%...} and ${#:...} apply an operator to $#. Fall through to the code below.
-            } else if (std.ascii.isAlphabetic(text[after_hash]) or text[after_hash] == '_' or text[after_hash] == '@' or text[after_hash] == '*' or text[after_hash] == '?' or text[after_hash] == '-' or text[after_hash] == '$' or text[after_hash] == '!') {
+            } else if (types.isNameStart(text[after_hash]) or text[after_hash] == '@' or text[after_hash] == '*' or text[after_hash] == '?' or text[after_hash] == '-' or text[after_hash] == '$' or text[after_hash] == '!') {
                 i.* += 1;
                 const start = i.*;
                 if (i.* < text.len and (text[i.*] == '@' or text[i.*] == '*' or text[i.*] == '?' or text[i.*] == '-' or text[i.*] == '$' or text[i.*] == '!')) {
                     i.* += 1;
                 } else {
-                    while (i.* < text.len and (std.ascii.isAlphanumeric(text[i.*]) or text[i.*] == '_')) : (i.* += 1) {}
+                    while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
                 }
                 var name = text[start..i.*];
                 if (i.* < text.len and text[i.*] == '[') {
@@ -1023,14 +1025,14 @@ pub const Parser = struct {
                 posix.writeAll(2, "zigsh: bad substitution\n");
                 return error.UnexpectedToken;
             }
-            if (after_bang < text.len and !std.ascii.isAlphabetic(text[after_bang]) and text[after_bang] != '_') {
+            if (after_bang < text.len and !types.isNameStart(text[after_bang])) {
                 posix.writeAll(2, "zigsh: bad substitution\n");
                 return error.UnexpectedToken;
             }
-            if (after_bang < text.len and (std.ascii.isAlphabetic(text[after_bang]) or text[after_bang] == '_')) {
+            if (after_bang < text.len and types.isNameStart(text[after_bang])) {
                 i.* = after_bang;
                 const name_s = i.*;
-                while (i.* < text.len and (std.ascii.isAlphanumeric(text[i.*]) or text[i.*] == '_')) : (i.* += 1) {}
+                while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
                 const indirect_name = text[name_s..i.*];
                 if (i.* < text.len and text[i.*] == '[') {
                     i.* += 1;
@@ -1178,7 +1180,7 @@ pub const Parser = struct {
                             break :blk .{ .parameter = .{ .suffix_strip = .{ .name = name, .pattern = pat_word } } };
                         },
                         else => blk: {
-                            if (!std.ascii.isAlphanumeric(op_char) and op_char != '_') {
+                            if (!types.isNameCont(op_char)) {
                                 posix.writeAll(2, "zigsh: bad substitution\n");
                                 return error.UnexpectedToken;
                             }
@@ -1200,7 +1202,7 @@ pub const Parser = struct {
                 return .{ .parameter = .{ .special = special } };
             }
         } else {
-            while (i.* < text.len and (std.ascii.isAlphanumeric(text[i.*]) or text[i.*] == '_')) : (i.* += 1) {}
+            while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
         }
         if (i.* < text.len and text[i.*] == '[') {
             i.* += 1;
@@ -1337,7 +1339,7 @@ pub const Parser = struct {
                 return .{ .parameter = .{ .suffix_strip = .{ .name = name, .pattern = pat_word } } };
             },
             else => {
-                if (!std.ascii.isAlphanumeric(op_char) and op_char != '_') {
+                if (!types.isNameCont(op_char)) {
                     posix.writeAll(2, "zigsh: bad substitution\n");
                     return error.UnexpectedToken;
                 }
@@ -1930,7 +1932,7 @@ pub const Parser = struct {
         {
             return error.ExpectedName;
         }
-        if (!isValidName(name_text)) return error.ExpectedName;
+        if (!shell_utils.isValidVarName(name_text)) return error.ExpectedName;
         const name = name_text;
         try self.advance();
 
@@ -2171,15 +2173,6 @@ pub const Parser = struct {
         }
 
         return commands.toOwnedSlice(self.alloc);
-    }
-
-    fn isValidName(text: []const u8) bool {
-        if (text.len == 0) return false;
-        if (text[0] != '_' and !std.ascii.isAlphabetic(text[0])) return false;
-        for (text[1..]) |ch| {
-            if (ch != '_' and !std.ascii.isAlphanumeric(ch)) return false;
-        }
-        return true;
     }
 
     fn isCommandStart(self: *Parser) bool {
