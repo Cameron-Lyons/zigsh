@@ -1,14 +1,28 @@
 const std = @import("std");
 const Environment = @import("env.zig").Environment;
 const posix = @import("posix.zig");
+const types = @import("types.zig");
 
+/// POSIX portable name: [A-Za-z_][A-Za-z0-9_]*.
+/// Character classification lives in types.isNameStart / isNameCont — call those
+/// for scanners, and this helper for a complete identifier.
 pub fn isValidVarName(name: []const u8) bool {
     if (name.len == 0) return false;
-    if (name[0] != '_' and !std.ascii.isAlphabetic(name[0])) return false;
+    if (!types.isNameStart(name[0])) return false;
     for (name[1..]) |ch| {
-        if (ch != '_' and !std.ascii.isAlphanumeric(ch)) return false;
+        if (!types.isNameCont(ch)) return false;
     }
     return true;
+}
+
+test "isValidVarName" {
+    try std.testing.expect(isValidVarName("PATH"));
+    try std.testing.expect(isValidVarName("_"));
+    try std.testing.expect(isValidVarName("_1a"));
+    try std.testing.expect(!isValidVarName(""));
+    try std.testing.expect(!isValidVarName("1abc"));
+    try std.testing.expect(!isValidVarName("a-b"));
+    try std.testing.expect(!isValidVarName("a.b"));
 }
 
 fn isExecutableNonDir(path: []const u8) bool {
