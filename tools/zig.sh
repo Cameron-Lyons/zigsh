@@ -17,10 +17,43 @@ Usage:
 
 Behavior:
   1. Use $ZIG_BIN if set.
-  2. Use a matching local toolchain in .toolchains/.
-  3. Use zig from PATH.
-  4. Download Zig's current "master" toolchain into .toolchains/ and use that.
+  2. Use a local .toolchains/ Zig that matches the pinned download channel.
+  3. Use zig from PATH only when its version matches build.zig.zon's minimum.
+  4. Otherwise download the pinned channel (default 0.16.0) into .toolchains/.
 EOF
+}
+
+minimum_zig_version() {
+  local zon="$REPO_ROOT/build.zig.zon"
+  local line
+  line=$(grep -E 'minimum_zig_version[[:space:]]*=' "$zon" | head -n 1 || true)
+  if test -z "$line"; then
+    return 1
+  fi
+  printf '%s\n' "$line" | sed -E 's/.*minimum_zig_version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/'
+}
+
+zig_version_ok() {
+  local zig_bin=$1
+  local minimum=$2
+  local version
+  version=$("$zig_bin" version 2>/dev/null) || return 1
+  # Accept exact minimum or any newer X.Y.Z / X.Y.Z-dev that sorts after minimum
+  # for the common case of pinned major.minor.patch.
+  if test "$version" = "$minimum"; then
+    return 0
+  fi
+  case "$version" in
+    "$minimum"+*|"$minimum"-*) return 0 ;;
+  esac
+  # Loose major.minor gate: 0.16.x is ok when minimum is 0.16.0
+  local min_mm ver_mm
+  min_mm=$(printf '%s\n' "$minimum" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
+  ver_mm=$(printf '%s\n' "$version" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
+  if test "$min_mm" = "$ver_mm"; then
+    return 0
+  fi
+  return 1
 }
 
 resolve_zig() {
@@ -34,9 +67,13 @@ resolve_zig() {
     return 0
   fi
 
-  if command -v zig >/dev/null 2>&1; then
-    command -v zig
-    return 0
+  local minimum
+  minimum=$(minimum_zig_version || true)
+  if test -n "$minimum" && command -v zig >/dev/null 2>&1; then
+    if zig_version_ok "$(command -v zig)" "$minimum"; then
+      command -v zig
+      return 0
+    fi
   fi
 
   "$FETCH_ZIG" --print-path
