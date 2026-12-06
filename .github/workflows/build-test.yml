@@ -3,8 +3,8 @@ name: Build and test
 on:
   push:
     branches: ["main"]
+  # No base-branch filter: stacked garden PRs target each other, not only main.
   pull_request:
-    branches: ["main"]
 
 jobs:
   test:
