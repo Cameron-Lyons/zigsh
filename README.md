@@ -5,9 +5,9 @@ A POSIX.1-2017 Shell Command Language implementation written in Zig.
 ## Building
 
 A system install needs Zig 0.16 or later with libc support. You can also build
-with `tools/zig.sh`. It uses a matching toolchain from `.toolchains/` if one
-exists, then falls back to `zig` from `PATH`. If neither exists, it downloads
-Zig into `.toolchains/`.
+with `tools/zig.sh`. It prefers a `.toolchains/` copy of the pinned Zig version
+from `build.zig.zon` (`0.16.0`), then a matching `zig` on `PATH`, then downloads
+that pin into `.toolchains/`. Override with `$ZIG_BIN` or `$ZIG_DOWNLOAD_CHANNEL`.
 
 ```
 tools/zig.sh build
@@ -17,6 +17,12 @@ Run tests:
 
 ```
 tools/zig.sh build test
+```
+
+Run structural garden checks:
+
+```
+tools/zig.sh build garden
 ```
 
 Run benchmarks:

@@ -89,4 +89,9 @@ pub fn build(b: *std.Build) void {
 
     const bench_step = b.step("bench", "Run benchmark suite");
     bench_step.dependOn(&run_bench.step);
+
+    const garden_check = b.addSystemCommand(&.{ "bash", "tools/garden-check.sh" });
+    garden_check.setCwd(b.path("."));
+    const garden_step = b.step("garden", "Run structural garden checks");
+    garden_step.dependOn(&garden_check.step);
 }
