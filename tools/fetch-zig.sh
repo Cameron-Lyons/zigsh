@@ -9,7 +9,9 @@ set -o errexit
 REPO_ROOT=$(cd "$(dirname "$0")/.."; pwd)
 TOOLCHAINS_DIR="$REPO_ROOT/.toolchains"
 INDEX_URL=${ZIG_INDEX_URL:-https://ziglang.org/download/index.json}
-CHANNEL=${ZIG_DOWNLOAD_CHANNEL:-master}
+# Pin to the version in build.zig.zon. Tracking "master" silently breaks the
+# tree whenever Zig removes APIs this repo still uses (b.args, **, ArrayListUnmanaged).
+CHANNEL=${ZIG_DOWNLOAD_CHANNEL:-0.16.0}
 
 usage() {
   cat <<'EOF'
@@ -17,7 +19,7 @@ Usage:
   tools/fetch-zig.sh [--channel KEY] [--print-path | --print-existing-path]
 
 Options:
-  --channel KEY          Download key from Zig's index.json (default: master)
+  --channel KEY          Download key from Zig's index.json (default: 0.16.0)
   --print-path           Ensure a matching toolchain exists, then print its zig path
   --print-existing-path  Print an existing matching toolchain path without downloading
   -h, --help             Show this help text
@@ -102,13 +104,48 @@ find_python() {
   return 1
 }
 
+zig_matches_channel() {
+  local zig_bin=$1
+  local channel=$2
+  local version
+  local dir_name
+
+  version=$("$zig_bin" version 2>/dev/null) || return 1
+  dir_name=$(basename "$(dirname "$zig_bin")")
+
+  case "$channel" in
+    master)
+      case "$version" in
+        *-dev*|*+*) return 0 ;;
+      esac
+      case "$dir_name" in
+        *-dev*) return 0 ;;
+      esac
+      return 1
+      ;;
+    *)
+      if test "$version" = "$channel"; then
+        return 0
+      fi
+      case "$version" in
+        "$channel"+*) return 0 ;;
+      esac
+      case "$dir_name" in
+        zig-*-"$channel"|zig-*-"$channel"+*) return 0 ;;
+      esac
+      return 1
+      ;;
+  esac
+}
+
 find_local_zig() {
   local target=$1
+  local channel=$2
   local candidate
 
   for candidate in "$TOOLCHAINS_DIR"/zig-"$target"-*/zig; do
     test -e "$candidate" || continue
-    if "$candidate" version >/dev/null 2>&1; then
+    if zig_matches_channel "$candidate" "$channel"; then
       printf '%s\n' "$candidate"
       return 0
     fi
@@ -221,7 +258,7 @@ done
 
 target="$(detect_host_arch)-$(detect_host_os)"
 
-if local_zig=$(find_local_zig "$target" 2>/dev/null); then
+if local_zig=$(find_local_zig "$target" "$CHANNEL" 2>/dev/null); then
   printf '%s\n' "$local_zig"
   exit 0
 fi
