@@ -1,0 +1,27 @@
+name: Build and test
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    name: garden + test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # tools/zig.sh downloads the pinned CHANNEL from build.zig.zon (0.16.0).
+      # This is the gate that was missing when master Zig silently broke main
+      # (b.args removed) and when var-name / README drift regrew unchecked.
+      - name: Garden checks
+        run: tools/zig.sh build garden
+
+      - name: Build
+        run: tools/zig.sh build
+
+      - name: Test
+        run: tools/zig.sh build test
