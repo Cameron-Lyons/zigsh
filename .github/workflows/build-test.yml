@@ -6,6 +6,9 @@ on:
   # No base-branch filter: stacked garden PRs target each other, not only main.
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: garden + test
