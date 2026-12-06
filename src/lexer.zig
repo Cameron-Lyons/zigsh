@@ -2,6 +2,7 @@ const std = @import("std");
 const Token = @import("token.zig").Token;
 const Tag = @import("token.zig").Tag;
 const reserved_words = @import("token.zig").reserved_words;
+const types = @import("types.zig");
 
 pub const Lexer = struct {
     source: []const u8,
@@ -341,7 +342,7 @@ pub const Lexer = struct {
                 }
             },
             'a'...'z', 'A'...'Z', '_' => {
-                while (self.pos < self.source.len and (std.ascii.isAlphanumeric(self.source[self.pos]) or self.source[self.pos] == '_')) {
+                while (self.pos < self.source.len and types.isNameCont(self.source[self.pos])) {
                     self.pos += 1;
                 }
             },
@@ -511,7 +512,7 @@ pub const Lexer = struct {
             name = name[0 .. name.len - 1];
             if (name.len == 0) return false;
         }
-        if (name[0] != '_' and !std.ascii.isAlphabetic(name[0])) return false;
+        if (!types.isNameStart(name[0])) return false;
         var i: usize = 1;
         while (i < name.len) : (i += 1) {
             if (name[i] == '[') {
@@ -523,7 +524,7 @@ pub const Lexer = struct {
                 if (depth != 0) return false;
                 break;
             }
-            if (name[i] != '_' and !std.ascii.isAlphanumeric(name[i])) return false;
+            if (!types.isNameCont(name[i])) return false;
         }
         return true;
     }

@@ -3838,15 +3838,7 @@ fn builtinGetopts(args: []const []const u8, env: *Environment) u8 {
     }
     const raw_optstring = args[1];
     const varname = args[2];
-    var invalid_varname = varname.len == 0 or (varname[0] != '_' and !std.ascii.isAlphabetic(varname[0]));
-    if (!invalid_varname) {
-        for (varname[1..]) |vc| {
-            if (vc != '_' and !std.ascii.isAlphanumeric(vc)) {
-                invalid_varname = true;
-                break;
-            }
-        }
-    }
+    const invalid_varname = !shell_utils.isValidVarName(varname);
     const params = if (args.len > 3) args[3..] else env.positional_params;
 
     const silent = raw_optstring.len > 0 and raw_optstring[0] == ':';
