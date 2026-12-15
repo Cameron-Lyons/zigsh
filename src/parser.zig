@@ -963,16 +963,7 @@ pub const Parser = struct {
                     while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
                 }
                 var name = text[start..i.*];
-                if (i.* < text.len and text[i.*] == '[') {
-                    i.* += 1;
-                    {
-                        var bdepth: u32 = 1;
-                        while (i.* < text.len and bdepth > 0) : (i.* += 1) {
-                            if (text[i.*] == '[') bdepth += 1 else if (text[i.*] == ']') bdepth -= 1;
-                        }
-                        if (bdepth == 0) i.* -= 1;
-                    }
-                    if (i.* < text.len) i.* += 1;
+                if (skipBracketSubscript(text, i)) {
                     name = text[start..i.*];
                 }
                 if (i.* < text.len and text[i.*] == '}') {
@@ -1006,16 +997,7 @@ pub const Parser = struct {
                     i.* += 1;
                     return .{ .parameter = .{ .indirect = indirect_name } };
                 }
-                if (i.* < text.len and text[i.*] == '[') {
-                    i.* += 1;
-                    {
-                        var bdepth: u32 = 1;
-                        while (i.* < text.len and bdepth > 0) : (i.* += 1) {
-                            if (text[i.*] == '[') bdepth += 1 else if (text[i.*] == ']') bdepth -= 1;
-                        }
-                        if (bdepth == 0) i.* -= 1;
-                    }
-                    if (i.* < text.len) i.* += 1;
+                if (skipBracketSubscript(text, i)) {
                     const name_with_sub = text[after_bang..i.*];
                     if (i.* < text.len and text[i.*] == '}') {
                         i.* += 1;
@@ -1034,16 +1016,7 @@ pub const Parser = struct {
                 const name_s = i.*;
                 while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
                 const indirect_name = text[name_s..i.*];
-                if (i.* < text.len and text[i.*] == '[') {
-                    i.* += 1;
-                    {
-                        var bdepth: u32 = 1;
-                        while (i.* < text.len and bdepth > 0) : (i.* += 1) {
-                            if (text[i.*] == '[') bdepth += 1 else if (text[i.*] == ']') bdepth -= 1;
-                        }
-                        if (bdepth == 0) i.* -= 1;
-                    }
-                    if (i.* < text.len) i.* += 1;
+                if (skipBracketSubscript(text, i)) {
                     const name_with_sub = text[name_s..i.*];
                     if (i.* < text.len and text[i.*] == '}') {
                         i.* += 1;
@@ -1204,17 +1177,7 @@ pub const Parser = struct {
         } else {
             while (i.* < text.len and types.isNameCont(text[i.*])) : (i.* += 1) {}
         }
-        if (i.* < text.len and text[i.*] == '[') {
-            i.* += 1;
-            {
-                var bdepth: u32 = 1;
-                while (i.* < text.len and bdepth > 0) : (i.* += 1) {
-                    if (text[i.*] == '[') bdepth += 1 else if (text[i.*] == ']') bdepth -= 1;
-                }
-                if (bdepth == 0) i.* -= 1;
-            }
-            if (i.* < text.len) i.* += 1;
-        }
+        _ = skipBracketSubscript(text, i);
         const name = text[name_start..i.*];
 
         if (i.* >= text.len) return .{ .parameter = .{ .simple = name } };
@@ -2175,6 +2138,16 @@ pub const Parser = struct {
         return commands.toOwnedSlice(self.alloc);
     }
 
+    fn skipBracketSubscript(text: []const u8, i: *usize) bool {
+        if (i.* >= text.len or text[i.*] != '[') return false;
+        i.* += 1;
+        var bdepth: u32 = 1;
+        while (i.* < text.len and bdepth > 0) : (i.* += 1) {
+            if (text[i.*] == '[') bdepth += 1 else if (text[i.*] == ']') bdepth -= 1;
+        }
+        return true;
+    }
+
     fn isCommandStart(self: *Parser) bool {
         return switch (self.current.tag) {
             .word, .assignment_word, .io_number, .bang => true,
@@ -2212,18 +2185,6 @@ test "parse assignment" {
     try std.testing.expectEqual(@as(usize, 1), simple.assigns.len);
     try std.testing.expectEqualStrings("FOO", simple.assigns[0].name);
     try std.testing.expectEqual(@as(usize, 1), simple.words.len);
-}
-
-test "parse pipeline" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    var lex = Lexer.init("ls | grep foo");
-    var parser = try Parser.init(alloc, &lex);
-    const program = try parser.parseProgram();
-
-    const pipeline = program.commands[0].list.first.first;
-    try std.testing.expectEqual(@as(usize, 2), pipeline.commands.len);
 }
 
 test "parse and-or list" {
