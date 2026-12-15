@@ -14,7 +14,6 @@ const types = @import("types.zig");
 const glob = @import("glob.zig");
 const token = @import("token.zig");
 const signals = @import("signals.zig");
-const Arithmetic = @import("arithmetic.zig").Arithmetic;
 const shell_utils = @import("shell_utils.zig");
 
 pub const Executor = struct {
@@ -973,26 +972,12 @@ pub const Executor = struct {
     }
 
     fn executeArithForClause(self: *Executor, afc: ast.ArithForClause) u8 {
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
-            }
-            fn setter(name: []const u8, val: i64) void {
-                var buf: [32]u8 = undefined;
-                const val_str = std.fmt.bufPrint(&buf, "{d}", .{val}) catch return;
-                env.set(name, val_str, false) catch {};
-            }
-        };
-        lookup.env = env_ptr;
-
         const init_expr = stripArithQuotes(self.alloc, afc.init);
         const cond_expr = stripArithQuotes(self.alloc, afc.cond);
         const step_expr = stripArithQuotes(self.alloc, afc.step);
 
         if (init_expr.len > 0) {
-            _ = Arithmetic.evaluateWithSetter(init_expr, &lookup.f, &lookup.setter) catch return 1;
+            _ = shell_utils.evalArithWithSetter(self.env, init_expr) catch return 1;
         }
 
         var status: u8 = 0;
@@ -1001,7 +986,7 @@ pub const Executor = struct {
 
         while (true) {
             if (cond_expr.len > 0) {
-                const cond_val = Arithmetic.evaluateWithSetter(cond_expr, &lookup.f, &lookup.setter) catch return 1;
+                const cond_val = shell_utils.evalArithWithSetter(self.env, cond_expr) catch return 1;
                 if (cond_val == 0) break;
             }
 
@@ -1013,61 +998,26 @@ pub const Executor = struct {
             }
 
             if (step_expr.len > 0) {
-                _ = Arithmetic.evaluateWithSetter(step_expr, &lookup.f, &lookup.setter) catch return 1;
+                _ = shell_utils.evalArithWithSetter(self.env, step_expr) catch return 1;
             }
         }
         return status;
     }
 
     fn executeArithCommand(self: *Executor, raw_expr: []const u8) u8 {
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                if (env.getSubscripted(name)) |v| return v;
-                if (std.mem.indexOfScalar(u8, name, '[') == null) {
-                    if (env.getArray(name)) |elems| {
-                        if (elems.len > 0) return elems[0];
-                    }
-                }
-                if (env.options.nounset) {
-                    posix.writeAll(2, "zigsh: ");
-                    posix.writeAll(2, name);
-                    posix.writeAll(2, ": unbound variable\n");
-                    env.should_exit = true;
-                    env.exit_value = 1;
-                }
-                return null;
-            }
-            fn setter(name: []const u8, val: i64) void {
-                var buf: [32]u8 = undefined;
-                const val_str = std.fmt.bufPrint(&buf, "{d}", .{val}) catch return;
-                if (std.mem.indexOfScalar(u8, name, '[') == null) {
-                    if (env.getArray(name) != null) {
-                        env.setArrayElement(name, 0, val_str) catch {};
-                        return;
-                    }
-                }
-                env.setSubscripted(name, val_str) catch {
-                    env.set(name, val_str, false) catch {};
-                };
-            }
-        };
-        lookup.env = env_ptr;
-
         var expander = Expander.init(self.alloc, self.env, self.jobs);
         const expr = expander.expandArithmetic(raw_expr) catch {
-            if (env_ptr.should_exit) {
-                env_ptr.exit_value = 1;
+            if (self.env.should_exit) {
+                self.env.exit_value = 1;
                 return 1;
             }
             return 1;
         };
-        const result = Arithmetic.evaluateWithSetter(expr, &lookup.f, &lookup.setter) catch {
-            if (env_ptr.should_exit) return env_ptr.exit_value;
+        const result = shell_utils.evalArithSubscripted(self.env, expr) catch {
+            if (self.env.should_exit) return self.env.exit_value;
             return 1;
         };
-        if (env_ptr.should_exit) return env_ptr.exit_value;
+        if (self.env.should_exit) return self.env.exit_value;
         return if (result != 0) 0 else 1;
     }
 
@@ -1099,7 +1049,7 @@ pub const Executor = struct {
                     if (self.env.shopt.nocasematch) {
                         return self.evalRegexMatchNoCase(lhs, rhs);
                     }
-                    return self.evalRegexMatch(lhs, rhs);
+                    return regexMatch(lhs, rhs);
                 }
                 const rhs = expander.expandWord(t.rhs) catch "";
                 return self.evalDbBinary(t.op, lhs, rhs);
@@ -1111,34 +1061,7 @@ pub const Executor = struct {
         if (std.mem.eql(u8, op, "-n")) return val.len > 0;
         if (std.mem.eql(u8, op, "-z")) return val.len == 0;
         if (std.mem.eql(u8, op, "-v")) {
-            if (std.mem.indexOfScalar(u8, val, '[')) |bracket| {
-                if (val.len > bracket + 2 and val[val.len - 1] == ']') {
-                    const base = val[0..bracket];
-                    const subscript = val[bracket + 1 .. val.len - 1];
-                    if (std.mem.eql(u8, subscript, "@") or std.mem.eql(u8, subscript, "*")) {
-                        return self.env.getArray(base) != null;
-                    }
-                    const lookup = struct {
-                        var e: *Environment = undefined;
-                        fn f(name: []const u8) ?[]const u8 {
-                            return e.get(name);
-                        }
-                    };
-                    lookup.e = self.env;
-                    const idx = Arithmetic.evaluate(subscript, &lookup.f) catch return false;
-                    const elems = self.env.getArray(base) orelse return false;
-                    const effective_idx: usize = if (idx < 0) blk: {
-                        const neg: usize = @intCast(-idx);
-                        if (neg > elems.len) break :blk elems.len;
-                        break :blk elems.len - neg;
-                    } else @intCast(idx);
-                    return effective_idx < elems.len;
-                }
-            }
-            if (self.env.getArray(val)) |elems| {
-                return elems.len > 0;
-            }
-            return self.env.get(val) != null;
+            return shell_utils.isVarSet(self.env, val);
         }
         if (std.mem.eql(u8, op, "-o")) {
             return builtins.setOptionEnabled(&self.env.options, val) orelse false;
@@ -1154,16 +1077,8 @@ pub const Executor = struct {
     fn evalDbBinary(self: *Executor, op: []const u8, lhs: []const u8, rhs: []const u8) bool {
         if (std.mem.eql(u8, op, "<")) return std.mem.order(u8, lhs, rhs) == .lt;
         if (std.mem.eql(u8, op, ">")) return std.mem.order(u8, lhs, rhs) == .gt;
-        const env_ptr = self.env;
-        const arith_lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
-            }
-        };
-        arith_lookup.env = env_ptr;
-        const l = Arithmetic.evaluate(lhs, &arith_lookup.f) catch parseShellInt(lhs);
-        const r = Arithmetic.evaluate(rhs, &arith_lookup.f) catch parseShellInt(rhs);
+        const l = shell_utils.evalArith(self.env, lhs) catch parseShellInt(lhs);
+        const r = shell_utils.evalArith(self.env, rhs) catch parseShellInt(rhs);
         if (std.mem.eql(u8, op, "-eq")) return l == r;
         if (std.mem.eql(u8, op, "-ne")) return l != r;
         if (std.mem.eql(u8, op, "-lt")) return l < r;
@@ -1226,10 +1141,6 @@ pub const Executor = struct {
         if (str.len == 0) return 0;
         const val = std.fmt.parseInt(i64, str, base) catch return 0;
         return if (negative) -val else val;
-    }
-
-    fn evalRegexMatch(_: *Executor, str: []const u8, pattern: []const u8) bool {
-        return regexMatch(str, pattern);
     }
 
     fn evalRegexMatchNoCase(self: *Executor, str: []const u8, pattern: []const u8) bool {

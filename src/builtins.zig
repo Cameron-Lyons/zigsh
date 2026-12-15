@@ -10,27 +10,9 @@ const builtin_meta = @import("builtins/metadata.zig");
 const builtin_argparse = @import("builtins/argparse.zig");
 const libc = std.c;
 const printf_time = struct {
-    extern "c" fn time(tloc: ?*time_t) time_t;
-    extern "c" fn localtime_r(timer: *const time_t, result: *Tm) ?*Tm;
-    extern "c" fn strftime(buf: [*]u8, maxsize: usize, format: [*:0]const u8, tp: *const Tm) usize;
     extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
     extern "c" fn unsetenv(name: [*:0]const u8) c_int;
     extern "c" fn tzset() void;
-
-    const time_t = i64;
-    const Tm = extern struct {
-        sec: c_int,
-        min: c_int,
-        hour: c_int,
-        mday: c_int,
-        mon: c_int,
-        year: c_int,
-        wday: c_int,
-        yday: c_int,
-        isdst: c_int,
-        gmtoff: c_long,
-        zone: ?[*:0]const u8,
-    };
 };
 
 const PrintfTzState = struct {
@@ -502,15 +484,7 @@ fn builtinUnset(args: []const []const u8, env: *Environment) u8 {
                         }
                         continue;
                     }
-                    const Arithmetic = @import("arithmetic.zig").Arithmetic;
-                    const unset_lookup = struct {
-                        var e: *Environment = undefined;
-                        fn f(vname: []const u8) ?[]const u8 {
-                            return e.get(vname);
-                        }
-                    };
-                    unset_lookup.e = env;
-                    const idx = Arithmetic.evaluate(subscript, &unset_lookup.f) catch {
+                    const idx = shell_utils.evalArith(env, subscript) catch {
                         status = 1;
                         continue;
                     };
@@ -1268,38 +1242,7 @@ fn testUnary(op: []const u8, operand: []const u8, test_env: *Environment) u8 {
     if (std.mem.eql(u8, op, "-z")) return if (operand.len == 0) 0 else 1;
 
     if (std.mem.eql(u8, op, "-v")) {
-        if (std.mem.indexOfScalar(u8, operand, '[')) |bracket| {
-            if (operand.len > bracket + 2 and operand[operand.len - 1] == ']') {
-                const base = operand[0..bracket];
-                const subscript = operand[bracket + 1 .. operand.len - 1];
-                if (std.mem.eql(u8, subscript, "@") or std.mem.eql(u8, subscript, "*")) {
-                    return if (test_env.getArray(base) != null) 0 else 1;
-                }
-                const Arithmetic = @import("arithmetic.zig").Arithmetic;
-                const test_lookup = struct {
-                    var e: *Environment = undefined;
-                    fn f(name: []const u8) ?[]const u8 {
-                        return e.get(name);
-                    }
-                };
-                test_lookup.e = test_env;
-                const idx = Arithmetic.evaluate(subscript, &test_lookup.f) catch return 1;
-                const elems = test_env.getArray(base) orelse return 1;
-                const effective_idx: usize = if (idx < 0) blk: {
-                    const neg: usize = @intCast(-idx);
-                    if (neg > elems.len) return 1;
-                    break :blk elems.len - neg;
-                } else blk: {
-                    break :blk @intCast(idx);
-                };
-                if (effective_idx >= elems.len) return 1;
-                return 0;
-            }
-        }
-        if (test_env.getArray(operand)) |elems| {
-            return if (elems.len > 0) 0 else 1;
-        }
-        return if (test_env.get(operand) != null) 0 else 1;
+        return if (shell_utils.isVarSet(test_env, operand)) 0 else 1;
     }
     if (std.mem.eql(u8, op, "-o")) {
         if (setOptionEnabled(&test_env.options, operand)) |enabled| {
@@ -3085,16 +3028,16 @@ fn printfFormatTime(spec: PrintfSpec, arg: []const u8, env: *Environment, status
         }
     }
     if (epoch == -1) {
-        var now: printf_time.time_t = 0;
-        _ = printf_time.time(&now);
+        var now: posix.time_t = 0;
+        _ = posix.time(&now);
         epoch = @intCast(now);
     }
 
     printfSyncTzFromEnv(env);
 
-    var t: printf_time.time_t = @intCast(epoch);
-    var tm: printf_time.Tm = undefined;
-    if (printf_time.localtime_r(&t, &tm) == null) {
+    var t: posix.time_t = @intCast(epoch);
+    var tm: posix.Tm = undefined;
+    if (posix.localtime_r(&t, &tm) == null) {
         status.* = 1;
         return;
     }
@@ -3107,7 +3050,7 @@ fn printfFormatTime(spec: PrintfSpec, arg: []const u8, env: *Environment, status
     defer env.alloc.free(tf_z);
 
     var out_buf: [128]u8 = undefined;
-    const n = printf_time.strftime(&out_buf, out_buf.len, tf_z.ptr, &tm);
+    const n = posix.strftime(&out_buf, out_buf.len, tf_z.ptr, &tm);
     const out = if (n > 0) out_buf[0..n] else "";
     printfFormatString(out, spec);
 }
@@ -5123,38 +5066,13 @@ fn declareGetGlobalVar(env: *Environment, name: []const u8) ?Environment.Variabl
 
 fn declareEvalInt(val: []const u8, env: *Environment) []const u8 {
     if (val.len == 0) return "0";
-    const Arithmetic = @import("arithmetic.zig").Arithmetic;
-    const lookup_fn = struct {
-        var e: *Environment = undefined;
-        fn f(name: []const u8) ?[]const u8 {
-            return e.get(name);
-        }
-        fn setter(name: []const u8, v: i64) void {
-            var buf: [32]u8 = undefined;
-            const s = std.fmt.bufPrint(&buf, "{d}", .{v}) catch return;
-            e.set(name, s, false) catch {};
-        }
-    };
-    lookup_fn.e = env;
-    const result = Arithmetic.evaluateWithSetter(val, &lookup_fn.f, &lookup_fn.setter) catch return val;
+    const result = shell_utils.evalArithWithSetter(env, val) catch return val;
     var buf: [32]u8 = undefined;
     return std.fmt.bufPrint(&buf, "{d}", .{result}) catch val;
 }
 
 fn builtinLet(args: []const []const u8, env: *Environment) u8 {
     if (args.len < 2) return 1;
-    const lookup_env = struct {
-        var e: *Environment = undefined;
-        fn f(name: []const u8) ?[]const u8 {
-            return e.get(name);
-        }
-        fn setter(name: []const u8, val: i64) void {
-            var buf: [32]u8 = undefined;
-            const val_str = std.fmt.bufPrint(&buf, "{d}", .{val}) catch return;
-            e.set(name, val_str, false) catch {};
-        }
-    };
-    lookup_env.e = env;
     var result: i64 = 0;
     var i: usize = 1;
     while (i < args.len) {
@@ -5186,9 +5104,9 @@ fn builtinLet(args: []const []const u8, env: *Environment) u8 {
                 }
                 i += 1;
             }
-            result = @import("arithmetic.zig").Arithmetic.evaluateWithSetter(concat_buf[0..pos], &lookup_env.f, &lookup_env.setter) catch return 1;
+            result = shell_utils.evalArithWithSetter(env, concat_buf[0..pos]) catch return 1;
         } else {
-            result = @import("arithmetic.zig").Arithmetic.evaluateWithSetter(expr, &lookup_env.f, &lookup_env.setter) catch return 1;
+            result = shell_utils.evalArithWithSetter(env, expr) catch return 1;
             i += 1;
         }
     }

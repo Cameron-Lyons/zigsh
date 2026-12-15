@@ -2,7 +2,6 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const Lexer = @import("lexer.zig").Lexer;
 const Parser = @import("parser.zig").Parser;
-const Arithmetic = @import("arithmetic.zig").Arithmetic;
 const glob = @import("glob.zig");
 const posix = @import("posix.zig");
 const types = @import("types.zig");
@@ -23,26 +22,8 @@ const JobTable = @import("jobs.zig").JobTable;
 
 const libc = struct {
     extern "c" fn getlogin() ?[*:0]const u8;
-    extern "c" fn time(tloc: ?*time_t) time_t;
-    extern "c" fn localtime(timer: *const time_t) ?*const Tm;
-    extern "c" fn strftime(buf: [*]u8, maxsize: usize, format: [*:0]const u8, tp: *const Tm) usize;
     extern "c" fn ttyname(fd: c_int) ?[*:0]const u8;
     extern "c" fn gethostname(name: [*]u8, len: usize) c_int;
-
-    const time_t = i64;
-    const Tm = extern struct {
-        sec: c_int,
-        min: c_int,
-        hour: c_int,
-        mday: c_int,
-        mon: c_int,
-        year: c_int,
-        wday: c_int,
-        yday: c_int,
-        isdst: c_int,
-        gmtoff: c_long,
-        zone: ?[*:0]const u8,
-    };
 };
 
 pub const Expander = struct {
@@ -792,36 +773,10 @@ pub const Expander = struct {
         };
         const cp_len = countUtf8Codepoints(val);
 
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
-            }
-        };
-        lookup.env = env_ptr;
-
-        var expanded_offset: std.ArrayListUnmanaged(u8) = .empty;
-        {
-            var oi: usize = 0;
-            while (oi < op.offset.len) {
-                if (op.offset[oi] == '$' and oi + 1 < op.offset.len and types.isNameStart(op.offset[oi + 1])) {
-                    oi += 1;
-                    const start = oi;
-                    while (oi < op.offset.len and types.isNameCont(op.offset[oi])) : (oi += 1) {}
-                    const name = op.offset[start..oi];
-                    const v = self.env.get(name) orelse "0";
-                    try expanded_offset.appendSlice(self.alloc, v);
-                } else {
-                    try expanded_offset.append(self.alloc, op.offset[oi]);
-                    oi += 1;
-                }
-            }
-        }
-        const offset_str = try expanded_offset.toOwnedSlice(self.alloc);
+        const offset_str = try self.expandSimpleDollarVars(op.offset);
         defer self.alloc.free(offset_str);
 
-        const raw_offset = if (offset_str.len == 0) @as(i64, 0) else Arithmetic.evaluate(offset_str, &lookup.f) catch return error.ArithmeticError;
+        const raw_offset = if (offset_str.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, offset_str) catch return error.ArithmeticError;
 
         var offset: i64 = raw_offset;
         if (offset < 0) {
@@ -833,27 +788,10 @@ pub const Expander = struct {
 
         var end_cp: usize = cp_len;
         if (op.length) |len_str| {
-            var expanded_len: std.ArrayListUnmanaged(u8) = .empty;
-            {
-                var li: usize = 0;
-                while (li < len_str.len) {
-                    if (len_str[li] == '$' and li + 1 < len_str.len and types.isNameStart(len_str[li + 1])) {
-                        li += 1;
-                        const start = li;
-                        while (li < len_str.len and types.isNameCont(len_str[li])) : (li += 1) {}
-                        const name = len_str[start..li];
-                        const v = self.env.get(name) orelse "0";
-                        try expanded_len.appendSlice(self.alloc, v);
-                    } else {
-                        try expanded_len.append(self.alloc, len_str[li]);
-                        li += 1;
-                    }
-                }
-            }
-            const len_eval_str = try expanded_len.toOwnedSlice(self.alloc);
+            const len_eval_str = try self.expandSimpleDollarVars(len_str);
             defer self.alloc.free(len_eval_str);
 
-            const raw_len = if (len_eval_str.len == 0) @as(i64, 0) else Arithmetic.evaluate(len_eval_str, &lookup.f) catch return error.ArithmeticError;
+            const raw_len = if (len_eval_str.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, len_eval_str) catch return error.ArithmeticError;
             if (raw_len < 0) {
                 const end_from_end = @as(i64, @intCast(cp_len)) + raw_len;
                 if (end_from_end < offset) return error.BadSubstitution;
@@ -871,17 +809,26 @@ pub const Expander = struct {
         return try self.alloc.dupe(u8, val[start_byte..end_byte]);
     }
 
-    fn substringPositionalParams(self: *Expander, op: ast.SubstringOp) ExpandError![]const u8 {
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
+    fn expandSimpleDollarVars(self: *Expander, input: []const u8) ExpandError![]u8 {
+        var expanded: std.ArrayListUnmanaged(u8) = .empty;
+        var idx: usize = 0;
+        while (idx < input.len) {
+            if (input[idx] == '$' and idx + 1 < input.len and types.isNameStart(input[idx + 1])) {
+                idx += 1;
+                const start = idx;
+                while (idx < input.len and types.isNameCont(input[idx])) : (idx += 1) {}
+                const v = self.env.get(input[start..idx]) orelse "0";
+                try expanded.appendSlice(self.alloc, v);
+            } else {
+                try expanded.append(self.alloc, input[idx]);
+                idx += 1;
             }
-        };
-        lookup.env = env_ptr;
+        }
+        return expanded.toOwnedSlice(self.alloc);
+    }
 
-        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else Arithmetic.evaluate(op.offset, &lookup.f) catch return error.ArithmeticError;
+    fn substringPositionalParams(self: *Expander, op: ast.SubstringOp) ExpandError![]const u8 {
+        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, op.offset) catch return error.ArithmeticError;
         const params = self.env.positional_params;
         const total: i64 = @intCast(params.len);
 
@@ -898,7 +845,7 @@ pub const Expander = struct {
 
         var end: i64 = total + 1;
         if (op.length) |len_str| {
-            const raw_len = if (len_str.len == 0) @as(i64, 0) else Arithmetic.evaluate(len_str, &lookup.f) catch return error.ArithmeticError;
+            const raw_len = if (len_str.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, len_str) catch return error.ArithmeticError;
             if (raw_len < 0) {
                 end = total + 1 + raw_len;
             } else {
@@ -931,16 +878,7 @@ pub const Expander = struct {
         const elems = self.env.getArray(base_name) orelse return try self.alloc.dupe(u8, "");
         const total: i64 = @intCast(elems.len);
 
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
-            }
-        };
-        lookup.env = env_ptr;
-
-        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else Arithmetic.evaluate(op.offset, &lookup.f) catch return error.ArithmeticError;
+        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, op.offset) catch return error.ArithmeticError;
         var start: i64 = raw_offset;
         if (start < 0) {
             start = total + start;
@@ -952,7 +890,7 @@ pub const Expander = struct {
             if (len_str.len == 0) {
                 end = start;
             } else {
-                const raw_len = Arithmetic.evaluate(len_str, &lookup.f) catch return error.ArithmeticError;
+                const raw_len = shell_utils.evalArith(self.env, len_str) catch return error.ArithmeticError;
                 if (raw_len < 0) {
                     return error.BadSubstitution;
                 } else {
@@ -1152,40 +1090,30 @@ pub const Expander = struct {
                 }
                 return result.toOwnedSlice(self.alloc);
             },
-            'a' => {
-                var result: std.ArrayListUnmanaged(u8) = .empty;
-                const base_name = if (parseArraySubscript(op.name)) |arr| arr.base else op.name;
-                if (self.env.isArrayVar(base_name)) try result.append(self.alloc, 'a');
-                if (self.env.vars.get(base_name)) |variable| {
-                    if (variable.integer) try result.append(self.alloc, 'i');
-                    if (variable.lowercase) try result.append(self.alloc, 'l');
-                    if (variable.readonly) try result.append(self.alloc, 'r');
-                    if (variable.uppercase) try result.append(self.alloc, 'u');
-                    if (variable.exported) try result.append(self.alloc, 'x');
-                }
-                return result.toOwnedSlice(self.alloc);
-            },
+            'a' => return self.formatVarAttributes(op.name),
             else => return try self.alloc.dupe(u8, val),
         }
+    }
+
+    fn formatVarAttributes(self: *Expander, name: []const u8) ExpandError![]const u8 {
+        var result: std.ArrayListUnmanaged(u8) = .empty;
+        const base_name = if (parseArraySubscript(name)) |arr| arr.base else name;
+        if (self.env.isArrayVar(base_name)) try result.append(self.alloc, 'a');
+        if (self.env.vars.get(base_name)) |variable| {
+            if (variable.integer) try result.append(self.alloc, 'i');
+            if (variable.lowercase) try result.append(self.alloc, 'l');
+            if (variable.readonly) try result.append(self.alloc, 'r');
+            if (variable.uppercase) try result.append(self.alloc, 'u');
+            if (variable.exported) try result.append(self.alloc, 'x');
+        }
+        return result.toOwnedSlice(self.alloc);
     }
 
     fn expandTransformElement(self: *Expander, op: ast.TransformOp, val: []const u8) ExpandError![]const u8 {
         switch (op.operator) {
             'Q' => return self.quoteTransformQ(val),
             'P' => return self.expandPromptWithShellExpansion(val),
-            'a' => {
-                var result: std.ArrayListUnmanaged(u8) = .empty;
-                const base_name = if (parseArraySubscript(op.name)) |arr| arr.base else op.name;
-                if (self.env.isArrayVar(base_name)) try result.append(self.alloc, 'a');
-                if (self.env.vars.get(base_name)) |variable| {
-                    if (variable.integer) try result.append(self.alloc, 'i');
-                    if (variable.lowercase) try result.append(self.alloc, 'l');
-                    if (variable.readonly) try result.append(self.alloc, 'r');
-                    if (variable.uppercase) try result.append(self.alloc, 'u');
-                    if (variable.exported) try result.append(self.alloc, 'x');
-                }
-                return result.toOwnedSlice(self.alloc);
-            },
+            'a' => return self.formatVarAttributes(op.name),
             else => return try self.alloc.dupe(u8, val),
         }
     }
@@ -1509,12 +1437,12 @@ pub const Expander = struct {
     }
 
     fn strftimeAlloc(alloc: std.mem.Allocator, fmt: [*:0]const u8) ![]const u8 {
-        var now: libc.time_t = undefined;
-        _ = libc.time(&now);
-        const tm = libc.localtime(&now);
-        if (tm == null) return error.OutOfMemory;
+        var now: posix.time_t = undefined;
+        _ = posix.time(&now);
+        var tm: posix.Tm = undefined;
+        if (posix.localtime_r(&now, &tm) == null) return error.OutOfMemory;
         var buf: [128]u8 = undefined;
-        const len = libc.strftime(&buf, buf.len, fmt, tm.?);
+        const len = posix.strftime(&buf, buf.len, fmt, &tm);
         if (len == 0) return error.OutOfMemory;
         return try alloc.dupe(u8, buf[0..len]);
     }
@@ -2039,42 +1967,8 @@ pub const Expander = struct {
         const final_expr = try expanded_expr.toOwnedSlice(self.alloc);
         defer self.alloc.free(final_expr);
 
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                if (env.getSubscripted(name)) |v| return v;
-                if (std.mem.indexOfScalar(u8, name, '[') == null) {
-                    if (env.getArray(name)) |elems| {
-                        if (elems.len > 0) return elems[0];
-                    }
-                }
-                if (env.options.nounset) {
-                    posix.writeAll(2, "zigsh: ");
-                    posix.writeAll(2, name);
-                    posix.writeAll(2, ": unbound variable\n");
-                    env.should_exit = true;
-                    env.exit_value = 1;
-                }
-                return null;
-            }
-            fn setter(name: []const u8, val: i64) void {
-                var buf: [32]u8 = undefined;
-                const val_str = std.fmt.bufPrint(&buf, "{d}", .{val}) catch return;
-                if (std.mem.indexOfScalar(u8, name, '[') == null) {
-                    if (env.getArray(name) != null) {
-                        env.setArrayElement(name, 0, val_str) catch {};
-                        return;
-                    }
-                }
-                env.setSubscripted(name, val_str) catch {
-                    env.set(name, val_str, false) catch {};
-                };
-            }
-        };
-        lookup.env = env_ptr;
-        const result = Arithmetic.evaluateWithSetter(final_expr, &lookup.f, &lookup.setter) catch return error.ArithmeticError;
-        if (env_ptr.should_exit) return error.ArithmeticError;
+        const result = shell_utils.evalArithSubscripted(self.env, final_expr) catch return error.ArithmeticError;
+        if (self.env.should_exit) return error.ArithmeticError;
         return std.fmt.allocPrint(self.alloc, "{d}", .{result});
     }
 
@@ -2558,16 +2452,7 @@ pub const Expander = struct {
                     return try self.selectArraySlice(op, arr.base);
                 }
 
-                const env_ptr = self.env;
-                const lookup = struct {
-                    var env: *Environment = undefined;
-                    fn f(name: []const u8) ?[]const u8 {
-                        return env.get(name);
-                    }
-                };
-                lookup.env = env_ptr;
-
-                const raw_offset = Arithmetic.evaluate(op.offset, &lookup.f) catch return error.ArithmeticError;
+                const raw_offset = shell_utils.evalArith(self.env, op.offset) catch return error.ArithmeticError;
                 const params = self.env.positional_params;
                 const total: i64 = @intCast(params.len);
 
@@ -2584,7 +2469,7 @@ pub const Expander = struct {
 
                 var end: i64 = total + 1;
                 if (op.length) |len_str| {
-                    const raw_len = Arithmetic.evaluate(len_str, &lookup.f) catch return error.ArithmeticError;
+                    const raw_len = shell_utils.evalArith(self.env, len_str) catch return error.ArithmeticError;
                     if (raw_len < 0) {
                         end = total + 1 + raw_len;
                     } else {
@@ -2634,16 +2519,7 @@ pub const Expander = struct {
         const elems = self.env.getArray(base_name) orelse return &.{};
         const total: i64 = @intCast(elems.len);
 
-        const env_ptr = self.env;
-        const lookup = struct {
-            var env: *Environment = undefined;
-            fn f(name: []const u8) ?[]const u8 {
-                return env.get(name);
-            }
-        };
-        lookup.env = env_ptr;
-
-        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else Arithmetic.evaluate(op.offset, &lookup.f) catch return error.ArithmeticError;
+        const raw_offset = if (op.offset.len == 0) @as(i64, 0) else shell_utils.evalArith(self.env, op.offset) catch return error.ArithmeticError;
         var start: i64 = raw_offset;
         if (start < 0) {
             start = total + start;
@@ -2655,7 +2531,7 @@ pub const Expander = struct {
             if (len_str.len == 0) {
                 end = start;
             } else {
-                const raw_len = Arithmetic.evaluate(len_str, &lookup.f) catch return error.ArithmeticError;
+                const raw_len = shell_utils.evalArith(self.env, len_str) catch return error.ArithmeticError;
                 if (raw_len < 0) {
                     end = total + raw_len;
                 } else {
@@ -2690,26 +2566,7 @@ pub const Expander = struct {
             .suffix_strip => |op| return try self.stripStr(val, op.pattern, .suffix_short),
             .suffix_strip_long => |op| return try self.stripStr(val, op.pattern, .suffix_long),
             .case_conv => |op| return try self.caseConvStr(val, op.mode),
-            .transform => |op| {
-                switch (op.operator) {
-                    'Q' => return self.quoteTransformQ(val),
-                    'P' => return self.expandPromptWithShellExpansion(val),
-                    'a' => {
-                        var result: std.ArrayListUnmanaged(u8) = .empty;
-                        const base_name = if (parseArraySubscript(op.name)) |arr| arr.base else op.name;
-                        if (self.env.isArrayVar(base_name)) try result.append(self.alloc, 'a');
-                        if (self.env.vars.get(base_name)) |variable| {
-                            if (variable.integer) try result.append(self.alloc, 'i');
-                            if (variable.lowercase) try result.append(self.alloc, 'l');
-                            if (variable.readonly) try result.append(self.alloc, 'r');
-                            if (variable.uppercase) try result.append(self.alloc, 'u');
-                            if (variable.exported) try result.append(self.alloc, 'x');
-                        }
-                        return result.toOwnedSlice(self.alloc);
-                    },
-                    else => return try self.alloc.dupe(u8, val),
-                }
-            },
+            .transform => |op| return self.expandTransformElement(op, val),
             else => return try self.alloc.dupe(u8, val),
         }
     }

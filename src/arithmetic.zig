@@ -402,7 +402,8 @@ pub const Arithmetic = struct {
     fn parseUnary(self: *Arithmetic) ArithError!i64 {
         self.skipWhitespace();
         if (self.pos < self.expr.len) {
-            if (self.pos + 1 < self.expr.len and self.expr[self.pos] == '+' and self.expr[self.pos + 1] == '+') {
+            if (self.pos + 1 < self.expr.len and ((self.expr[self.pos] == '+' and self.expr[self.pos + 1] == '+') or (self.expr[self.pos] == '-' and self.expr[self.pos + 1] == '-'))) {
+                const delta: i64 = if (self.expr[self.pos] == '+') 1 else -1;
                 self.pos += 2;
                 self.skipWhitespace();
                 if (self.pos < self.expr.len and types.isNameStart(self.expr[self.pos])) {
@@ -413,24 +414,7 @@ pub const Arithmetic = struct {
                         const v = self.lookup(name) orelse break :blk @as(i64, 0);
                         break :blk std.fmt.parseInt(i64, v, 10) catch 0;
                     };
-                    const new_val = old_val +% 1;
-                    if (self.setter) |s| s(name, new_val);
-                    return new_val;
-                }
-                return error.InvalidExpression;
-            }
-            if (self.pos + 1 < self.expr.len and self.expr[self.pos] == '-' and self.expr[self.pos + 1] == '-') {
-                self.pos += 2;
-                self.skipWhitespace();
-                if (self.pos < self.expr.len and types.isNameStart(self.expr[self.pos])) {
-                    const name_start = self.pos;
-                    while (self.pos < self.expr.len and types.isNameCont(self.expr[self.pos])) self.pos += 1;
-                    const name = self.expr[name_start..self.pos];
-                    const old_val = blk: {
-                        const v = self.lookup(name) orelse break :blk @as(i64, 0);
-                        break :blk std.fmt.parseInt(i64, v, 10) catch 0;
-                    };
-                    const new_val = old_val -% 1;
+                    const new_val = old_val +% delta;
                     if (self.setter) |s| s(name, new_val);
                     return new_val;
                 }

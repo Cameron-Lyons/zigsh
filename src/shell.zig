@@ -89,21 +89,7 @@ pub const Shell = struct {
     pub fn runExitTrap(self: *Shell) void {
         if (signals.getExitTrap(&self.env.signal_state)) |action| {
             signals.setExitTrap(&self.env.signal_state, null);
-            const saved_status = self.env.last_exit_status;
-            const saved_exit = self.env.should_exit;
-            const saved_value = self.env.exit_value;
-            const saved_should_return = self.env.should_return;
-            const saved_return_value = self.env.return_value;
-            self.env.should_exit = false;
-            self.env.should_return = false;
-            _ = self.executeSource(action);
-            if (self.env.should_exit) {} else {
-                self.env.last_exit_status = saved_status;
-                self.env.should_exit = saved_exit;
-                self.env.exit_value = saved_value;
-                self.env.should_return = saved_should_return;
-                self.env.return_value = saved_return_value;
-            }
+            self.executeTrap(action);
             self.gpa.free(action);
         }
     }

@@ -305,6 +305,9 @@ const ext = struct {
     extern "c" fn getpwnam(name: [*:0]const u8) ?*const Passwd;
     extern "c" fn getrusage(who: c_int, usage: *rusage) c_int;
     extern "c" fn realpath(path: [*:0]const u8, resolved: [*]u8) ?[*:0]u8;
+    extern "c" fn time(tloc: ?*time_t) time_t;
+    extern "c" fn localtime_r(timer: *const time_t, result: *Tm) ?*Tm;
+    extern "c" fn strftime(buf: [*]u8, maxsize: usize, format: [*:0]const u8, tp: *const Tm) usize;
 
     const timeval = extern struct {
         tv_sec: i64,
@@ -371,6 +374,33 @@ pub fn getrusage(who: c_int) RUsage {
 
 pub const RUSAGE_SELF: c_int = 0;
 pub const RUSAGE_CHILDREN: c_int = -1;
+
+pub const time_t = i64;
+pub const Tm = extern struct {
+    sec: c_int,
+    min: c_int,
+    hour: c_int,
+    mday: c_int,
+    mon: c_int,
+    year: c_int,
+    wday: c_int,
+    yday: c_int,
+    isdst: c_int,
+    gmtoff: c_long,
+    zone: ?[*:0]const u8,
+};
+
+pub fn time(tloc: ?*time_t) time_t {
+    return ext.time(tloc);
+}
+
+pub fn localtime_r(timer: *const time_t, result: *Tm) ?*Tm {
+    return ext.localtime_r(timer, result);
+}
+
+pub fn strftime(buf: [*]u8, maxsize: usize, format: [*:0]const u8, tp: *const Tm) usize {
+    return ext.strftime(buf, maxsize, format, tp);
+}
 
 pub fn realpath(path: [*:0]const u8, buf: []u8) ?[]const u8 {
     const result = ext.realpath(path, buf.ptr);
