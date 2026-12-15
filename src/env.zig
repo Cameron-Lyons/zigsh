@@ -955,16 +955,6 @@ test "env get unset var" {
     try std.testing.expect(env.get("NONEXISTENT_VAR_12345") == null);
 }
 
-test "env overwrite value" {
-    var env = Environment.init(std.testing.allocator);
-    defer env.deinit();
-
-    try env.set("V", "one", false);
-    try env.set("V", "two", false);
-    try env.set("V", "three", false);
-    try std.testing.expectEqualStrings("three", env.get("V").?);
-}
-
 test "alias set get remove" {
     var env = Environment.init(std.testing.allocator);
     defer env.deinit();

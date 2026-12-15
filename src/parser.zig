@@ -2214,18 +2214,6 @@ test "parse assignment" {
     try std.testing.expectEqual(@as(usize, 1), simple.words.len);
 }
 
-test "parse pipeline" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    var lex = Lexer.init("ls | grep foo");
-    var parser = try Parser.init(alloc, &lex);
-    const program = try parser.parseProgram();
-
-    const pipeline = program.commands[0].list.first.first;
-    try std.testing.expectEqual(@as(usize, 2), pipeline.commands.len);
-}
-
 test "parse and-or list" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

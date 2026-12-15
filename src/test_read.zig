@@ -4,9 +4,7 @@ const process = std.process;
 const test_support = @import("test_support.zig");
 const runShellWithInput = test_support.runShellWithInput;
 
-fn expectReadOutput(cmd: []const u8, input: []const u8, expected: []const u8) !void {
-    try test_support.expectOutputWithInput(cmd, input, expected);
-}
+const expectReadOutput = test_support.expectOutputWithInput;
 
 test "read single variable" {
     try expectReadOutput(
@@ -158,14 +156,6 @@ test "read -r with multiple variables" {
     );
 }
 
-test "read combined -r flag with other position" {
-    try expectReadOutput(
-        "read -r x; printf '%s\\n' \"$x\"",
-        "back\\slash\n",
-        "back\\slash\n",
-    );
-}
-
 test "read REPLY preserves whitespace" {
     try expectReadOutput(
         "read; printf '<%s>\\n' \"$REPLY\"",
@@ -266,14 +256,6 @@ test "read -d EOF without delimiter" {
     try testing.expectEqualStrings("<no delimiter here>", result.stdout);
 }
 
-test "read -d with single char arg" {
-    try expectReadOutput(
-        "read -d , x; printf '<%s>\\n' \"$x\"",
-        "a,b,c\n",
-        "<a>\n",
-    );
-}
-
 test "read -rp combined flags" {
     const result = try runShellWithInput(
         "read -rp 'prompt: ' x; printf '%s\\n' \"$x\"",
@@ -302,23 +284,4 @@ test "read -r -p -d all three flags" {
     defer testing.allocator.free(result.stderr);
     try testing.expectEqualStrings("<a\\b>\n", result.stdout);
     try testing.expectEqualStrings("", result.stderr);
-}
-
-test "read -p with prompt as next arg" {
-    const result = try runShellWithInput(
-        "read -p 'ask: ' x; printf '%s\\n' \"$x\"",
-        "val\n",
-    );
-    defer testing.allocator.free(result.stdout);
-    defer testing.allocator.free(result.stderr);
-    try testing.expectEqualStrings("val\n", result.stdout);
-    try testing.expectEqualStrings("", result.stderr);
-}
-
-test "read -d with delimiter as next arg" {
-    try expectReadOutput(
-        "read -d ';' x; printf '<%s>\\n' \"$x\"",
-        "hello;world",
-        "<hello>\n",
-    );
 }

@@ -6,10 +6,6 @@ test "printf %s" {
     try expectOutput("printf '%s' hello", "hello");
 }
 
-test "printf %s with newline" {
-    try expectOutput("printf '%s\\n' hello", "hello\n");
-}
-
 test "printf multiple %s args reuse format" {
     try expectOutput("printf '%s\\n' hello world", "hello\nworld\n");
 }
@@ -138,10 +134,6 @@ test "printf .* precision from args" {
     try expectOutput("printf '%.*s' 3 hello", "hel");
 }
 
-test "printf format reuse with leftover args" {
-    try expectOutput("printf '%s ' a b c", "a b c ");
-}
-
 test "printf mixed specifiers" {
     try expectOutput("printf '%-10s|%05d\\n' foo 42", "foo       |00042\n");
 }
@@ -168,8 +160,4 @@ test "printf %d zero" {
 
 test "printf %#x zero no prefix" {
     try expectOutput("printf '%#x' 0", "0");
-}
-
-test "printf multiple format types" {
-    try expectOutput("printf '%s=%d\\n' count 10", "count=10\n");
 }

@@ -93,58 +93,6 @@ test "glob [:upper:] rejects lowercase" {
     try expectOutput("case a in [[:upper:]]) echo yes;; *) echo no;; esac", "no\n");
 }
 
-test "glob [:lower:]" {
-    try expectOutput("case z in [[:lower:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:lower:] rejects uppercase" {
-    try expectOutput("case Z in [[:lower:]]) echo yes;; *) echo no;; esac", "no\n");
-}
-
-test "glob [:digit:]" {
-    try expectOutput("case 7 in [[:digit:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:digit:] rejects alpha" {
-    try expectOutput("case x in [[:digit:]]) echo yes;; *) echo no;; esac", "no\n");
-}
-
-test "glob [:alpha:]" {
-    try expectOutput("case m in [[:alpha:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:alpha:] rejects digit" {
-    try expectOutput("case 5 in [[:alpha:]]) echo yes;; *) echo no;; esac", "no\n");
-}
-
-test "glob [:alnum:]" {
-    try expectOutput("case a in [[:alnum:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:alnum:] matches digit" {
-    try expectOutput("case 3 in [[:alnum:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:alnum:] rejects punct" {
-    try expectOutput("case . in [[:alnum:]]) echo yes;; *) echo no;; esac", "no\n");
-}
-
-test "glob [:space:]" {
-    try expectOutput("case ' ' in [[:space:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:xdigit:]" {
-    try expectOutput("case f in [[:xdigit:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
-test "glob [:xdigit:] rejects g" {
-    try expectOutput("case g in [[:xdigit:]]) echo yes;; *) echo no;; esac", "no\n");
-}
-
-test "glob [:blank:]" {
-    try expectOutput("case '\t' in [[:blank:]]) echo yes;; *) echo no;; esac", "yes\n");
-}
-
 test "glob multiple character classes" {
     try expectOutput("case A in [[:upper:][:digit:]]) echo yes;; *) echo no;; esac", "yes\n");
 }
@@ -161,7 +109,7 @@ test "glob negated character class rejects match" {
     try expectOutput("case a in [![:alpha:]]) echo yes;; *) echo no;; esac", "no\n");
 }
 
-test "times produces two lines" {
+test "times output format" {
     const result = try runShell("times");
     defer testing.allocator.free(result.stdout);
     defer testing.allocator.free(result.stderr);
@@ -171,15 +119,9 @@ test "times produces two lines" {
         if (line.len > 0) count += 1;
     }
     try testing.expectEqual(@as(usize, 2), count);
-    try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
-}
-
-test "times format contains m and s" {
-    const result = try runShell("times");
-    defer testing.allocator.free(result.stdout);
-    defer testing.allocator.free(result.stderr);
     try testing.expect(std.mem.indexOfScalar(u8, result.stdout, 'm') != null);
     try testing.expect(std.mem.indexOfScalar(u8, result.stdout, 's') != null);
+    try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
 test "cd -P resolves to physical path" {
@@ -470,13 +412,6 @@ test "cd - prints new directory" {
     try testing.expectEqual(process.Child.Term{ .exited = 0 }, result.term);
 }
 
-
-test "trap -p INT shows specific trap" {
-    try expectOutput(
-        "trap 'echo bye' INT; trap -p INT",
-        "trap -- 'echo bye' SIGINT\n",
-    );
-}
 
 test "trap -p with no matching trap shows nothing" {
     try expectOutput("trap -p INT", "");

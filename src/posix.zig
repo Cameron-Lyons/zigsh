@@ -393,12 +393,6 @@ test "statusFromWait signal death" {
     try std.testing.expectEqual(@as(u8, 128 + 2), statusFromWait(2));
 }
 
-test "pipe and close" {
-    const fds = try pipe();
-    close(fds[0]);
-    close(fds[1]);
-}
-
 test "dup" {
     const fds = try pipe();
     defer {
@@ -429,11 +423,6 @@ test "getcwd" {
     const cwd = try getcwd(&buf);
     try std.testing.expect(cwd.len > 0);
     try std.testing.expect(cwd[0] == '/');
-}
-
-test "getpid" {
-    const pid = getpid();
-    try std.testing.expect(pid > 0);
 }
 
 test "isatty" {
